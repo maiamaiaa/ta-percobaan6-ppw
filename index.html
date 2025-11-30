@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Weather Forecast</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="style.css">
+
+</head>
+<body class="light">
+
+<header><h1>Weather Forecast Website</h1></header>
+
+<div id="loading">⏳ Memuat data cuaca...</div>
+
+<div class="panel">
+  <div class="status">
+    <div id="statusKoneksi" class="status-dot offline"></div>
+    <span id="keteranganKoneksi">Offline</span>
+  </div>
+
+  <div class="controls">
+    <button class="btn start" onclick="mulaiAuto()">Mulai</button>
+    <button class="btn stop" onclick="stopAuto()">Stop</button>
+    <button class="btn refresh" onclick="refreshManual()">Refresh</button>
+    <button class="btn mode" onclick="gantiTema()">Mode</button>
+    <button class="btn unit" onclick="gantiSatuan()">°C</button>
+  </div>
+
+  <div class="search-box">
+    <input type="text" id="inputKota" placeholder="Cari kota...">
+    <button class="btn refresh" onclick="cariKota()">Cari</button>
+    <button class="btn start" onclick="simpanFavorit()">❤</button>
+    <div id="saran"></div>
+  </div>
+
+  <div style="margin-top:10px">
+    Interval Update:
+    <select id="interval" onchange="ubahInterval()">
+      <option value="300000">5 Menit</option>
+      <option value="600000">10 Menit</option>
+      <option value="1800000">30 Menit</option>
+    </select>
+  </div>
+
+  <div id="pesanError" style="color:red;display:none;margin-top:8px"></div>
+</div>
+
+<div class="dashboard">
+
+<div class="card">
+  <h3 id="namaKota">Kota</h3>
+  <div id="ikonCuaca">☁️</div>
+  <div class="suhu" id="suhu">--</div>
+  <p id="deskripsi"></p>
+  <div class="weather-detail">
+    <div class="kotak">Kelembaban<br><b id="lembab"></b></div>
+    <div class="kotak">Angin<br><b id="angin"></b></div>
+  </div>
+  <small id="updateTerakhir"></small>
+</div>
+
+<div class="card">
+  <h3>📅 Prakiraan 5 Hari</h3>
+  <div id="gridForecast" class="forecast"></div>
+  <small id="updateForecast"></small>
+</div>
+
+<div class="card">
+<h3>❤ Kota Favorit</h3>
+<div id="daftarFavorit"></div>
+</div>
+
+<div class="card">
+<h3>📋 Aktivitas</h3>
+<div id="daftarLog"></div>
+</div>
+
+</div>
+
+<footer>© 2025 Dashboard Cuaca — Eugenia Grasela Maia</footer>
+
+<!-- Replace invalid script reference with inline app script -->
+<script>
+/* ===== KONFIGURASI ===== */
+var API_KEY='a0184c9c531274099c47d81f05d0a7ae';
+var kotaAktif='Lampung';
+var celsius=true;
+var auto=false;
+var timer=null;
+var waktuInterval=300000;
+var favorit=[];
+var aktivitas=[];
+var dataCuaca=null;
+
+var loading, statusKoneksi, keteranganKoneksi, inputKota, saran, intervalEl, pesanError;
+var namaKota, ikonCuaca, suhu, deskripsi, lembab, angin, updateTerakhir, gridForecast, updateForecast, daftarFavorit, daftarLog, unitButton;
+
+var daftarKota=['Jakarta','Surabaya','Bandung','Medan','Semarang','London','New York','Tokyo','Paris','Singapore','Bangkok','Sydney','Dubai','Seoul','Mumbai'];
+
+var ikon={
+ Clear:'☀️',Clouds:'☁️',Rain:'🌧️',Drizzle:'🌦️',Thunderstorm:'⛈️',Snow:'❄️',Mist:'🌫️'
+};
+
+window.onload=function(){
+ loading = document.getElementById("loading");
+ statusKoneksi = document.getElementById("statusKoneksi");
+ keteranganKoneksi = document.getElementById("keteranganKoneksi");
+ inputKota = document.getElementById("inputKota");
+ saran = document.getElementById("saran");
+ intervalEl = document.getElementById("interval");
+ pesanError = document.getElementById("pesanError");
+
+ namaKota = document.getElementById("namaKota");
+ ikonCuaca = document.getElementById("ikonCuaca");
+ suhu = document.getElementById("suhu");
+ deskripsi = document.getElementById("deskripsi");
+ lembab = document.getElementById("lembab");
+ angin = document.getElementById("angin");
+ updateTerakhir = document.getElementById("updateTerakhir");
+ gridForecast = document.getElementById("gridForecast");
+ updateForecast = document.getElementById("updateForecast");
+ daftarFavorit = document.getElementById("daftarFavorit");
+ daftarLog = document.getElementById("daftarLog");
+
+ unitButton = document.querySelector('.unit');
+
+ ambilFavorit();
+ setStatus(true);
+ ambilCuaca(kotaAktif);
+ mulaiAuto();
+ tambahAktivitas("Dashboard aktif");
+ inputKota.onkeyup = saranKota;
+};
+
+/* ===== STATUS ===== */
+function setStatus(k){
+ statusKoneksi.className="status-dot "+(k?"online":"offline");
+ keteranganKoneksi.textContent=k?"Online":"Offline";
+}
+
+/* ===== CUACA ===== */
+function ambilCuaca(k){
+ tampilLoading();
+ sembunyikanError();
+ fetch(`https://api.openweathermap.org/data/2.5/weather?q=${k}&appid=${API_KEY}&units=metric`)
+ .then(r=>r.json())
+ .then(d=>{
+  if(d.cod!=200)throw d.message;
+  dataCuaca=d;
+  tampilCuaca(d);
+  prakiraan(k);
+  sembunyiLoading();
+  setStatus(true);
+ })
+ .catch(e=>{
+  sembunyiLoading();
+  tampilError(e);
+  setStatus(false);
+  tambahAktivitas("Error: "+e);
+ });
+}
+
+function prakiraan(k){
+ fetch(`https://api.openweathermap.org/data/2.5/forecast?q=${k}&appid=${API_KEY}&units=metric`)
+ .then(r=>r.json())
+ .then(d=>tampilForecast(d.list))
+ .catch(e=>{ tambahAktivitas("Forecast error: "+e); });
+}
+
+function tampilCuaca(d){
+ kotaAktif=d.name;
+ namaKota.textContent=d.name+", "+d.sys.country;
+ ikonCuaca.textContent=ikon[d.weather[0].main]||'☁️';
+ suhu.textContent=Math.round(hitungSuhu(d.main.temp))+"°";
+ deskripsi.textContent=d.weather[0].description;
+ lembab.textContent=d.main.humidity+"%";
+ angin.textContent=d.wind.speed+" m/s";
+ updateTerakhir.textContent="Update: "+new Date().toLocaleTimeString();
+ tambahAktivitas("Cuaca diperbarui: "+d.name);
+}
+
+function tampilForecast(list){
+ var grup={};
+ list.forEach(i=>{
+  var h=new Date(i.dt*1000).toDateString();
+  if(!grup[h])grup[h]=[];
+  grup[h].push(i);
+ });
+
+ let html="";
+ Object.keys(grup).slice(0,5).forEach(h=>{
+  let d=grup[h][0];
+  let suhuArr=grup[h].map(x=>x.main.temp);
+  let min=Math.min(...suhuArr),max=Math.max(...suhuArr);
+  html+=`
+   <div class="hari">
+    <div>${new Date(h).toLocaleDateString('id',{weekday:'short'})}</div>
+    <div>${ikon[d.weather[0].main]||'☁️'}</div>
+    <div>${d.weather[0].description}</div>
+    <strong>${Math.round(hitungSuhu(max))}° / ${Math.round(hitungSuhu(min))}°</strong>
+   </div>`;
+ });
+ gridForecast.innerHTML=html;
+ updateForecast.textContent="Update: "+new Date().toLocaleTimeString();
+}
+
+function hitungSuhu(t){return celsius?t:(t*9/5+32)}
+function gantiSatuan(){
+ celsius=!celsius;
+ if(unitButton) unitButton.textContent=celsius?"°C":"°F";
+ if(dataCuaca)tampilCuaca(dataCuaca);
+}
+function gantiTema(){document.body.className=document.body.className=="light"?"dark":"light"}
+function refreshManual(){ambilCuaca(kotaAktif)}
+function mulaiAuto(){
+ if(auto)return;
+ auto=true;
+ timer=setInterval(()=>ambilCuaca(kotaAktif),waktuInterval);
+ tambahAktivitas("Auto update setiap "+(waktuInterval/60000)+" menit");
+}
+function stopAuto(){
+ clearInterval(timer);
+ timer = null;
+ auto=false;
+ tambahAktivitas("Auto update dihentikan");
+}
+function ubahInterval(){
+ waktuInterval=parseInt(intervalEl.value,10) || 300000;
+ if(auto){stopAuto();mulaiAuto();}
+}
+
+function saranKota(e){
+ var q=e.target.value.toLowerCase();
+ if(q.length<2){saran.style.display="none";return;}
+ let hasil=daftarKota.filter(k=>k.toLowerCase().includes(q));
+ saran.innerHTML=hasil.map(k=>`<div class="saran-item" onclick="pilihKota('${k}')">${k}</div>`).join("");
+ saran.style.display="block";
+}
+function pilihKota(k){
+ kotaAktif=k;
+ ambilCuaca(k);
+ saran.style.display="none";
+}
+function cariKota(){pilihKota(inputKota.value)}
+
+function simpanFavorit(){
+ if(!favorit.includes(kotaAktif)){
+  favorit.push(kotaAktif);
+  localStorage.setItem("favoritCuaca",JSON.stringify(favorit));
+  tampilFavorit();
+  tambahAktivitas("Favorit disimpan");
+ }
+}
+function ambilFavorit(){
+ let f=localStorage.getItem("favoritCuaca");
+ if(f)favorit=JSON.parse(f);
+ tampilFavorit();
+}
+function tampilFavorit(){
+ if(!favorit.length){daftarFavorit.innerHTML="Belum ada favorit";return;}
+ daftarFavorit.innerHTML=favorit.map(k=>`
+  <div class="favorit-item">${k}
+  <button class="hapus" onclick="hapusFavorit('${k}')">x</button></div>
+ `).join("");
+}
+function hapusFavorit(k){
+ favorit=favorit.filter(x=>x!=k);
+ localStorage.setItem("favoritCuaca",JSON.stringify(favorit));
+ tampilFavorit();
+ tambahAktivitas("Dihapus: "+k);
+}
+
+function tambahAktivitas(msg){
+ aktivitas.unshift({pesan:msg,waktu:new Date().toLocaleTimeString()});
+ aktivitas.splice(10);
+ tampilLog();
+}
+function tampilLog(){
+ daftarLog.innerHTML=
+ aktivitas.map(a=>`<div class="log">${a.pesan}<div class="waktu">${a.waktu}</div></div>`).join("");
+}
+
+function tampilError(e){
+ pesanError.style.display="block";
+ pesanError.textContent="❌ "+e;
+ setStatus(false);
+}
+function sembunyikanError(){pesanError.style.display="none";}
+function tampilLoading(){loading.style.display="block"}
+function sembunyiLoading(){loading.style.display="none"}
+</script>
+
+</body>
+</html>
